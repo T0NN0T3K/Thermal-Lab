@@ -1,0 +1,655 @@
+<title>Thermal Bench · PID vs ON/OFF</title>
+<style>
+  :root{
+    --bg:#0a0f12; --bg-2:#0f171c; --bg-3:#152128; --raised:#18262e;
+    --line:#22323b; --grid:rgba(120,150,165,.09); --grid-strong:rgba(120,150,165,.16);
+    --text:#dbe7ee; --dim:#8698a3; --faint:#57697380; --faint2:#455761;
+    --pid:#33cfe6;            /* cyan — PID (cool/measure) */
+    --onoff:#f6a53b;          /* amber — ON/OFF (hot) */
+    --setpoint:#c9d4db;       /* set-point */
+    --ambient:#3f7699;        /* ambient */
+    --band:rgba(246,165,59,.09);
+    --heat:#ff7a45;
+    --ok:#57d987; --warn:#f6c344; --bad:#f4736a;
+    --glow:6px;
+    --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 10px 30px -12px rgba(0,0,0,.7);
+    --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color-scheme:dark;
+  }
+  :root[data-theme="light"]{
+    --bg:#e7edf0; --bg-2:#ffffff; --bg-3:#f2f6f8; --raised:#eaf1f4;
+    --line:#cdd9df; --grid:rgba(40,70,85,.10); --grid-strong:rgba(40,70,85,.18);
+    --text:#10222c; --dim:#4d6874; --faint:#8aa0aa; --faint2:#a7bac2;
+    --pid:#0e97b0; --onoff:#cf7a12; --setpoint:#3a4c55; --ambient:#5f92b3;
+    --band:rgba(207,122,18,.10); --heat:#e15a2a;
+    --ok:#1f9d55; --warn:#b9861a; --bad:#c94a41;
+    --glow:0px;
+    --shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 12px 28px -16px rgba(20,50,60,.35);
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme:light){
+    :root:not([data-theme]){
+      --bg:#e7edf0; --bg-2:#ffffff; --bg-3:#f2f6f8; --raised:#eaf1f4;
+      --line:#cdd9df; --grid:rgba(40,70,85,.10); --grid-strong:rgba(40,70,85,.18);
+      --text:#10222c; --dim:#4d6874; --faint:#8aa0aa; --faint2:#a7bac2;
+      --pid:#0e97b0; --onoff:#cf7a12; --setpoint:#3a4c55; --ambient:#5f92b3;
+      --band:rgba(207,122,18,.10); --heat:#e15a2a;
+      --ok:#1f9d55; --warn:#b9861a; --bad:#c94a41; --glow:0px; color-scheme:light;
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(51,207,230,.06), transparent 60%),
+      radial-gradient(900px 500px at 0% 110%, rgba(246,165,59,.05), transparent 55%),
+      var(--bg);
+    color:var(--text); font-family:var(--sans); font-size:14px; line-height:1.45;
+    -webkit-font-smoothing:antialiased; min-height:100vh;
+  }
+  .wrap{max-width:1360px; margin:0 auto; padding:20px clamp(14px,3vw,28px) 40px}
+
+  /* ---------- header ---------- */
+  header.top{
+    display:flex; align-items:center; gap:18px; flex-wrap:wrap;
+    padding:14px 18px; margin-bottom:18px;
+    background:linear-gradient(180deg,var(--bg-2),var(--bg-3));
+    border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow);
+  }
+  .brand{display:flex; align-items:center; gap:12px; margin-right:auto}
+  .mark{
+    width:38px;height:38px;border-radius:10px;flex:none;position:relative;
+    background:linear-gradient(150deg,var(--onoff),var(--heat) 40%,var(--pid));
+    box-shadow:0 0 0 1px rgba(255,255,255,.08) inset, 0 0 18px -4px var(--pid);
+  }
+  .mark::after{content:"";position:absolute;inset:7px;border-radius:5px;
+    background:var(--bg-2);box-shadow:0 0 0 1px rgba(255,255,255,.05) inset}
+  .mark::before{content:"";position:absolute;inset:0;z-index:2;border-radius:10px;
+    background:
+      linear-gradient(90deg,transparent 46%,var(--onoff) 46%,var(--onoff) 54%,transparent 54%),
+      radial-gradient(circle at 50% 62%,var(--pid) 0 3px,transparent 4px);
+    opacity:.9}
+  .brand h1{font-size:15px;margin:0;letter-spacing:.14em;text-transform:uppercase;font-weight:650}
+  .brand p{margin:0;font-size:11.5px;color:var(--dim);letter-spacing:.03em}
+
+  /* segmented mode switch */
+  .seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);
+    border-radius:10px;padding:3px;gap:2px}
+  .seg button{
+    font-family:var(--sans);font-size:12.5px;font-weight:600;letter-spacing:.03em;
+    color:var(--dim);background:none;border:0;padding:7px 14px;border-radius:7px;cursor:pointer;
+    transition:background .15s,color .15s}
+  .seg button[aria-pressed="true"]{color:var(--text);background:var(--raised);
+    box-shadow:0 0 0 1px var(--line), 0 1px 0 rgba(255,255,255,.04) inset}
+  .seg button:hover{color:var(--text)}
+
+  .transport{display:flex;align-items:center;gap:8px}
+  .btn{
+    font-family:var(--sans);font-size:13px;font-weight:600;color:var(--text);
+    background:var(--raised);border:1px solid var(--line);border-radius:9px;
+    padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+    transition:border-color .15s,transform .05s}
+  .btn:hover{border-color:var(--pid)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:linear-gradient(180deg,var(--pid),color-mix(in srgb,var(--pid) 70%,#000));
+    color:#04141a;border-color:transparent}
+  .btn .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+  .btn.primary .dot{background:#04141a}
+
+  /* ---------- layout ---------- */
+  .grid{display:grid;grid-template-columns:300px 1fr;gap:18px;align-items:start}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}}
+
+  .panel{background:linear-gradient(180deg,var(--bg-2),var(--bg-3));
+    border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+  .panel-h{display:flex;align-items:center;gap:8px;padding:11px 15px;
+    border-bottom:1px solid var(--line)}
+  .panel-h .k{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:650}
+  .panel-h .tag{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+
+  /* console groups */
+  .console{padding:6px 15px 16px}
+  .group{padding:13px 0;border-bottom:1px dashed var(--line)}
+  .group:last-child{border-bottom:0}
+  .group>.gh{display:flex;align-items:center;gap:8px;margin:0 0 10px;
+    font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:650}
+  .group>.gh .chip{width:9px;height:9px;border-radius:3px}
+  .group.muted{opacity:.4;transition:opacity .2s}
+
+  .ctl{margin:12px 0}
+  .ctl:first-of-type{margin-top:4px}
+  .ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+    font-size:12.5px;color:var(--text);margin-bottom:6px}
+  .ctl label .u{color:var(--dim);font-size:11px}
+  .ctl label b{font-family:var(--mono);font-weight:600;font-size:12.5px;
+    color:var(--text);font-variant-numeric:tabular-nums;
+    background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 7px;min-width:52px;text-align:right}
+
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:none;cursor:pointer;margin:0}
+  input[type=range]:focus-visible{outline:2px solid var(--pid);outline-offset:3px;border-radius:6px}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;
+    background:linear-gradient(90deg,var(--accent,#33cfe6) var(--fill,0%),var(--line) var(--fill,0%))}
+  input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:var(--line)}
+  input[type=range]::-moz-range-progress{height:4px;border-radius:3px;background:var(--accent,#33cfe6)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
+    width:15px;height:15px;border-radius:50%;margin-top:-5.5px;background:var(--text);
+    border:2px solid var(--accent,#33cfe6);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--text);
+    border:2px solid var(--accent,#33cfe6);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+
+  .toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 4px}
+  .toggle span{font-size:12.5px}
+  .sw{--w:42px;position:relative;width:var(--w);height:23px;flex:none;
+    background:var(--bg);border:1px solid var(--line);border-radius:20px;cursor:pointer;transition:background .2s}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;
+    background:var(--dim);transition:transform .18s,background .18s}
+  .sw[aria-checked="true"]{background:color-mix(in srgb,var(--onoff) 30%,var(--bg))}
+  .sw[aria-checked="true"]::after{transform:translateX(19px);background:var(--onoff)}
+  .sw:focus-visible{outline:2px solid var(--pid);outline-offset:2px}
+
+  /* ---------- readout ---------- */
+  .readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;
+    background:var(--line);border-radius:12px;overflow:hidden;margin-bottom:16px;border:1px solid var(--line)}
+  .tile{background:linear-gradient(180deg,var(--bg-2),var(--bg-3));padding:11px 13px;min-height:74px;
+    display:flex;flex-direction:column;gap:4px}
+  .tile .lbl{font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);font-weight:650}
+  .tile .rows{display:flex;flex-direction:column;gap:2px;margin-top:1px}
+  .tile .row{display:flex;align-items:center;gap:6px;font-family:var(--mono);
+    font-variant-numeric:tabular-nums;font-size:17px;font-weight:600;letter-spacing:-.01em}
+  .tile .row .d{width:8px;height:8px;border-radius:2px;flex:none}
+  .tile .row small{font-size:11px;color:var(--dim);font-weight:400;margin-left:1px}
+  .tile.single .row{font-size:22px}
+
+  /* ---------- charts ---------- */
+  .scope{padding:12px 14px 6px}
+  .scope-h{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:0 4px 8px}
+  .scope-h .ttl{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:650}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto;font-size:11.5px;color:var(--dim)}
+  .legend .it{display:flex;align-items:center;gap:6px;font-family:var(--mono)}
+  .legend .ln{width:16px;height:0;border-top-width:2.5px;border-top-style:solid}
+  canvas{display:block;width:100%;border-radius:8px}
+  .chart-box{position:relative;background:
+      linear-gradient(180deg,rgba(0,0,0,.14),transparent 30%),var(--bg);
+    border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  :root[data-theme="light"] .chart-box{background:var(--bg-3)}
+  .status-strip{display:flex;gap:16px;align-items:center;padding:9px 6px 4px;font-size:11.5px;color:var(--dim);flex-wrap:wrap}
+  .status-strip .s{display:flex;align-items:center;gap:6px;font-family:var(--mono)}
+  .status-strip .pill{padding:2px 8px;border-radius:20px;font-size:10.5px;letter-spacing:.05em;
+    border:1px solid var(--line);text-transform:uppercase;font-weight:650}
+  .pill.run{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+  .pill.pause{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--line))}
+
+  .foot{margin-top:20px;color:var(--faint);font-size:11.5px;line-height:1.6;max-width:75ch}
+  .foot code{font-family:var(--mono);color:var(--dim);background:var(--bg-2);
+    padding:1px 5px;border-radius:4px;border:1px solid var(--line)}
+  .theme-btn{background:var(--raised);border:1px solid var(--line);color:var(--text);
+    width:36px;height:36px;border-radius:9px;cursor:pointer;font-size:15px}
+  .theme-btn:hover{border-color:var(--pid)}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"></div>
+      <div>
+        <h1>Thermal Bench</h1>
+        <p>Room temperature control — 1st-order FOPDT model with dead time</p>
+      </div>
+    </div>
+
+    <div class="seg" role="group" aria-label="Control mode">
+      <button data-mode="pid"   aria-pressed="true">PID</button>
+      <button data-mode="onoff" aria-pressed="false">ON / OFF</button>
+      <button data-mode="both"  aria-pressed="false">Compare</button>
+    </div>
+
+    <div class="transport">
+      <button class="btn primary" id="play"><span class="dot"></span><span id="playLbl">Pause</span></button>
+      <button class="btn" id="reset">Reset</button>
+      <button class="theme-btn" id="theme" title="Toggle theme" aria-label="Toggle theme">◐</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- CONTROLS -->
+    <aside class="panel">
+      <div class="panel-h"><span class="k">Controls</span><span class="tag" id="clock">t = 0 s</span></div>
+      <div class="console">
+
+        <div class="group" id="g-ref">
+          <div class="gh">Reference & environment</div>
+          <div class="ctl" data-acc="setpoint">
+            <label>Set-point <b id="v-sp">21.0</b></label>
+            <input type="range" id="sp" min="10" max="30" step="0.5" value="21">
+          </div>
+          <div class="ctl" data-acc="ambient">
+            <label>Outdoor temp. <span class="u">ambient</span> <b id="v-amb">6.0</b></label>
+            <input type="range" id="amb" min="-10" max="20" step="0.5" value="6">
+          </div>
+        </div>
+
+        <div class="group" id="g-pid">
+          <div class="gh"><span class="chip" style="background:var(--pid)"></span>PID Controller</div>
+          <div class="ctl" data-acc="pid">
+            <label>K<sub>p</sub> <span class="u">proportional</span> <b id="v-kp">0.080</b></label>
+            <input type="range" id="kp" min="0" max="0.6" step="0.005" value="0.08">
+          </div>
+          <div class="ctl" data-acc="pid">
+            <label>K<sub>i</sub> <span class="u">integral</span> <b id="v-ki">0.0040</b></label>
+            <input type="range" id="ki" min="0" max="0.05" step="0.0005" value="0.004">
+          </div>
+          <div class="ctl" data-acc="pid">
+            <label>K<sub>d</sub> <span class="u">derivative</span> <b id="v-kd">1.5</b></label>
+            <input type="range" id="kd" min="0" max="10" step="0.1" value="1.5">
+          </div>
+        </div>
+
+        <div class="group" id="g-onoff">
+          <div class="gh"><span class="chip" style="background:var(--onoff)"></span>ON/OFF Controller</div>
+          <div class="ctl" data-acc="onoff">
+            <label>Hysteresis <span class="u">band</span> <b id="v-hys">0.8</b></label>
+            <input type="range" id="hys" min="0.1" max="4" step="0.1" value="0.8">
+          </div>
+        </div>
+
+        <div class="group" id="g-plant">
+          <div class="gh">Plant (FOPDT)</div>
+          <div class="ctl" data-acc="plant">
+            <label>Gain K <span class="u">°C max</span> <b id="v-K">45</b></label>
+            <input type="range" id="K" min="15" max="80" step="1" value="45">
+          </div>
+          <div class="ctl" data-acc="plant">
+            <label>Time const. τ <span class="u">sec</span> <b id="v-tau">60</b></label>
+            <input type="range" id="tau" min="10" max="180" step="5" value="60">
+          </div>
+          <div class="ctl" data-acc="plant">
+            <label>Dead time L <span class="u">delay</span> <b id="v-L">6</b></label>
+            <input type="range" id="L" min="0" max="40" step="1" value="6">
+          </div>
+        </div>
+
+        <div class="group" id="g-dist">
+          <div class="gh">Disturbances & sensor</div>
+          <div class="toggle">
+            <span>Open window <span class="u" style="color:var(--dim)">+ heat loss</span></span>
+            <div class="sw" id="win" role="switch" aria-checked="false" tabindex="0"></div>
+          </div>
+          <div class="ctl" data-acc="plant" style="margin-top:14px">
+            <label>Sensor noise <span class="u">°C rms</span> <b id="v-noise">0.03</b></label>
+            <input type="range" id="noise" min="0" max="0.5" step="0.01" value="0.03">
+          </div>
+          <div class="ctl" data-acc="plant">
+            <label>Sim. speed <b id="v-spd">6×</b></label>
+            <input type="range" id="spd" min="1" max="30" step="1" value="6">
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <main>
+      <div class="readout" id="readout"></div>
+
+      <div class="panel scope">
+        <div class="scope-h">
+          <span class="ttl">Temperature</span>
+          <div class="legend" id="legend"></div>
+        </div>
+        <div class="chart-box"><canvas id="cTemp"></canvas></div>
+
+        <div class="scope-h" style="padding-top:14px">
+          <span class="ttl">Heater power</span>
+          <span class="legend" style="font-family:var(--mono);color:var(--faint)">0 – 100 %</span>
+        </div>
+        <div class="chart-box"><canvas id="cPow"></canvas></div>
+
+        <div class="status-strip">
+          <span class="pill run" id="stPill">Running</span>
+          <span class="s">Chart window: <b id="stWin">240 s</b></span>
+          <span class="s" id="stWinState">Window: closed</span>
+          <span class="s">Nominal heater: 2.0 kW</span>
+        </div>
+      </div>
+
+      <p class="foot">
+        <b>How to read it.</b> The plant is <code>τ·dT/dt = −d·(T−T<sub>amb</sub>) + K·u(t−L)</code>: the room
+        loses heat to the outside and the heater <code>u∈[0,1]</code> warms it, with a transport delay
+        <code>L</code>. The <span style="color:var(--pid)">PID</span> modulates power continuously; the <span style="color:var(--onoff)">ON/OFF</span>
+        switches on/off with hysteresis and produces a limit cycle. Try raising K<sub>p</sub> until overshoot appears,
+        zeroing K<sub>i</sub> to see the steady-state error, or opening the window to inject a disturbance.
+      </p>
+    </main>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const clamp = (x,a,b)=>x<a?a:x>b?b:x;
+
+/* ---------- parameters ---------- */
+const P = {
+  sp:21, amb:6, kp:.08, ki:.004, kd:1.5, hys:.8,
+  K:45, tau:60, L:6, noise:.03, spd:6, window:false
+};
+const HEATER_KW = 2.0;
+const SIM_DT = 0.2;         // s per integration step
+const VIEW = 240;           // s visible
+const WIN_LOSS = 3.0;       // loss multiplier when window open
+
+/* ---------- controllers ---------- */
+function makeSim(kind){
+  return {
+    kind,
+    T:P.amb, I:0, measPrev:P.amb, on:false, u:0,
+    uHist:[],                 // discrete delay line
+    buf:[],                   // {t,T,u}
+    t:0,
+    // metrics
+    crossed:false, overshoot:0, switches:0, energy:0, duty:0, dutyN:0
+  };
+}
+let sims = { pid:makeSim("pid"), onoff:makeSim("onoff") };
+let MODE = "pid";
+let running = true;
+
+function resetSim(s){
+  s.T=P.amb; s.I=0; s.measPrev=P.amb; s.on=false; s.u=0;
+  s.uHist=[]; s.buf=[]; s.t=0;
+  s.crossed=false; s.overshoot=0; s.switches=0; s.energy=0; s.duty=0; s.dutyN=0;
+}
+function resetAll(){ resetSim(sims.pid); resetSim(sims.onoff); }
+
+let noiseZ=null;
+function gauss(){ // Box–Muller
+  if(noiseZ!==null){const z=noiseZ;noiseZ=null;return z;}
+  let u=0,v=0; while(u===0)u=Math.random(); while(v===0)v=Math.random();
+  const r=Math.sqrt(-2*Math.log(u)); noiseZ=r*Math.sin(2*Math.PI*v);
+  return r*Math.cos(2*Math.PI*v);
+}
+
+function step(s){
+  const meas = s.T + P.noise*gauss();
+
+  // ---- control law ----
+  let u;
+  if(s.kind==="pid"){
+    const e = P.sp - meas;
+    const dMeas = (meas - s.measPrev)/SIM_DT;   // derivative on measurement (no kick)
+    const Iprev = s.I;
+    s.I += P.ki*e*SIM_DT;
+    let raw = P.kp*e + s.I - P.kd*dMeas;
+    if((raw>1 && e>0) || (raw<0 && e<0)) s.I = Iprev;   // anti-windup: freeze integral at saturation
+    u = clamp(P.kp*e + s.I - P.kd*dMeas, 0, 1);
+    s.measPrev = meas;
+  } else {
+    const half=P.hys/2;
+    const was=s.on;
+    if(meas < P.sp-half) s.on=true;
+    else if(meas > P.sp+half) s.on=false;
+    if(s.on!==was) s.switches++;
+    u = s.on?1:0;
+  }
+  s.u = u;
+
+  // ---- dead-time delay line ----
+  s.uHist.push(u);
+  const dSteps = Math.round(P.L/SIM_DT);
+  const uDelayed = s.uHist.length>dSteps ? s.uHist[s.uHist.length-1-dSteps] : 0;
+  if(s.uHist.length>dSteps+4) s.uHist.shift();
+
+  // ---- plant: FOPDT ----
+  const loss = P.window ? WIN_LOSS : 1.0;
+  const dT = (1/P.tau)*( -loss*(s.T - P.amb) + P.K*uDelayed );
+  s.T += dT*SIM_DT;
+  s.t += SIM_DT;
+
+  // ---- metrics ----
+  s.energy += HEATER_KW*u*SIM_DT/3600;   // kWh
+  s.duty += u; s.dutyN++;
+  if(!s.crossed && s.T>=P.sp) s.crossed=true;
+  if(s.crossed) s.overshoot = Math.max(s.overshoot, s.T-P.sp);
+
+  s.buf.push({t:s.t, T:s.T, u:u});
+  const maxLen = Math.ceil(VIEW/SIM_DT)+8;
+  if(s.buf.length>maxLen) s.buf.splice(0, s.buf.length-maxLen);
+}
+
+/* ---------- theme-aware colors ---------- */
+let C={};
+function readColors(){
+  const cs=getComputedStyle(document.documentElement);
+  const g=n=>cs.getPropertyValue(n).trim();
+  C={pid:g('--pid'),onoff:g('--onoff'),setpoint:g('--setpoint'),ambient:g('--ambient'),
+     band:g('--band'),grid:g('--grid'),gridStrong:g('--grid-strong'),text:g('--text'),
+     dim:g('--dim'),faint:g('--faint2'),heat:g('--heat'),
+     glow:parseFloat(g('--glow'))||0, light:document.documentElement.getAttribute('data-theme')==='light'
+       || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme:light)').matches)};
+}
+
+/* ---------- canvas setup ---------- */
+function fitCanvas(cv,h){
+  const dpr=Math.min(devicePixelRatio||1,2);
+  const w=cv.parentElement.clientWidth;
+  cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr);
+  cv.style.height=h+'px';
+  const ctx=cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {ctx,w,h};
+}
+const cTemp=$('#cTemp'), cPow=$('#cPow');
+
+function activeSims(){
+  if(MODE==='pid') return [sims.pid];
+  if(MODE==='onoff') return [sims.onoff];
+  return [sims.pid,sims.onoff];
+}
+function colorOf(s){ return s.kind==='pid'?C.pid:C.onoff; }
+
+function drawTemp(){
+  const H=300; const {ctx,w,h}=fitCanvas(cTemp,H);
+  ctx.clearRect(0,0,w,h);
+  const padL=42,padR=12,padT=14,padB=22;
+  const plotW=w-padL-padR, plotH=h-padT-padB;
+  const act=activeSims();
+
+  // y-range
+  let lo=Math.min(P.amb,P.sp)-2, hi=P.sp+6;
+  act.forEach(s=>s.buf.forEach(p=>{if(p.T<lo)lo=p.T;if(p.T>hi)hi=p.T;}));
+  lo=Math.floor(lo/2)*2-1; hi=Math.ceil(hi/2)*2+1;
+  const now = Math.max(VIEW, act.reduce((m,s)=>Math.max(m,s.t),0));
+  const t0 = now-VIEW;
+  const X=t=>padL+((t-t0)/VIEW)*plotW;
+  const Y=v=>padT+(1-(v-lo)/(hi-lo))*plotH;
+
+  // hysteresis band (onoff visible)
+  if(MODE!=='pid'){
+    ctx.fillStyle=C.band;
+    ctx.fillRect(padL,Y(P.sp+P.hys/2),plotW,Y(P.sp-P.hys/2)-Y(P.sp+P.hys/2));
+  }
+  // grid
+  ctx.lineWidth=1; ctx.font='11px '+getComputedStyle(document.body).fontFamily;
+  ctx.textBaseline='middle';
+  const stepY=(hi-lo)>28?5:(hi-lo)>14?4:2;
+  for(let v=Math.ceil(lo/stepY)*stepY; v<=hi; v+=stepY){
+    ctx.strokeStyle=C.grid; ctx.beginPath(); ctx.moveTo(padL,Y(v)); ctx.lineTo(w-padR,Y(v)); ctx.stroke();
+    ctx.fillStyle=C.faint; ctx.textAlign='right'; ctx.fillText(v+'°',padL-7,Y(v));
+  }
+  ctx.textAlign='center'; ctx.textBaseline='top';
+  for(let k=0;k<=4;k++){
+    const t=t0+VIEW*k/4, x=padL+plotW*k/4;
+    ctx.strokeStyle=C.grid; ctx.beginPath(); ctx.moveTo(x,padT); ctx.lineTo(x,padT+plotH); ctx.stroke();
+    ctx.fillStyle=C.faint; ctx.fillText(Math.round(t)+'s',x,padT+plotH+5);
+  }
+  // ambient
+  ctx.strokeStyle=C.ambient; ctx.globalAlpha=.5; ctx.setLineDash([2,4]); ctx.lineWidth=1.2;
+  ctx.beginPath(); ctx.moveTo(padL,Y(P.amb)); ctx.lineTo(w-padR,Y(P.amb)); ctx.stroke();
+  ctx.globalAlpha=1; ctx.setLineDash([]);
+  // setpoint
+  ctx.strokeStyle=C.setpoint; ctx.setLineDash([6,5]); ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.moveTo(padL,Y(P.sp)); ctx.lineTo(w-padR,Y(P.sp)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // clip plot
+  ctx.save(); ctx.beginPath(); ctx.rect(padL,padT,plotW,plotH); ctx.clip();
+  act.forEach(s=>{
+    if(s.buf.length<2) return;
+    ctx.strokeStyle=colorOf(s); ctx.lineWidth=2.2; ctx.lineJoin='round';
+    ctx.shadowColor=colorOf(s); ctx.shadowBlur=C.glow;
+    ctx.beginPath();
+    let started=false;
+    for(const p of s.buf){ if(p.t<t0)continue; const x=X(p.t),y=Y(p.T);
+      if(!started){ctx.moveTo(x,y);started=true;} else ctx.lineTo(x,y);}
+    ctx.stroke(); ctx.shadowBlur=0;
+    // head dot
+    const last=s.buf[s.buf.length-1];
+    ctx.fillStyle=colorOf(s); ctx.beginPath(); ctx.arc(X(last.t),Y(last.T),3.2,0,7); ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawPow(){
+  const H=120; const {ctx,w,h}=fitCanvas(cPow,H);
+  ctx.clearRect(0,0,w,h);
+  const padL=42,padR=12,padT=10,padB=18;
+  const plotW=w-padL-padR, plotH=h-padT-padB;
+  const act=activeSims();
+  const now=Math.max(VIEW, act.reduce((m,s)=>Math.max(m,s.t),0)), t0=now-VIEW;
+  const X=t=>padL+((t-t0)/VIEW)*plotW;
+  const Y=v=>padT+(1-v)*plotH;
+  // grid 0/50/100
+  ctx.font='11px '+getComputedStyle(document.body).fontFamily; ctx.textBaseline='middle';
+  [0,.5,1].forEach(v=>{ctx.strokeStyle=v===0?C.gridStrong:C.grid;
+    ctx.beginPath();ctx.moveTo(padL,Y(v));ctx.lineTo(w-padR,Y(v));ctx.stroke();
+    ctx.fillStyle=C.faint;ctx.textAlign='right';ctx.fillText((v*100)+'%',padL-7,Y(v));});
+  ctx.save(); ctx.beginPath(); ctx.rect(padL,padT-2,plotW,plotH+4); ctx.clip();
+  act.forEach(s=>{
+    if(s.buf.length<2) return;
+    const col=colorOf(s);
+    ctx.beginPath(); let started=false; let lastX=padL;
+    for(const p of s.buf){ if(p.t<t0)continue; const x=X(p.t),y=Y(p.u);
+      if(!started){ctx.moveTo(x,Y(0));ctx.lineTo(x,y);started=true;}
+      else{ctx.lineTo(x,y);} lastX=x;}
+    ctx.lineTo(lastX,Y(0)); ctx.closePath();
+    const grad=ctx.createLinearGradient(0,padT,0,padT+plotH);
+    grad.addColorStop(0,hexA(col,C.light?.30:.34)); grad.addColorStop(1,hexA(col,.02));
+    ctx.fillStyle=grad; ctx.fill();
+    ctx.beginPath(); started=false;
+    for(const p of s.buf){ if(p.t<t0)continue; const x=X(p.t),y=Y(p.u);
+      if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}
+    ctx.strokeStyle=col; ctx.lineWidth=1.6; ctx.stroke();
+  });
+  ctx.restore();
+}
+function hexA(hex,a){
+  hex=hex.replace('#',''); if(hex.length===3)hex=hex.split('').map(c=>c+c).join('');
+  const n=parseInt(hex,16); return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+
+/* ---------- readout ---------- */
+function fmt(x,d=1){return x.toFixed(d);}
+function buildReadout(){
+  const act=activeSims();
+  const dot=s=>`<span class="d" style="background:${s.kind==='pid'?'var(--pid)':'var(--onoff)'}"></span>`;
+  const rows=(fn)=>act.map(s=>`<div class="row">${act.length>1?dot(s):''}${fn(s)}</div>`).join('');
+  const tiles=[
+    {lbl:'Temperature', fn:s=>`${fmt(s.T)}<small>°C</small>`, single:true},
+    {lbl:'Error', fn:s=>{const e=P.sp-s.T;const c=Math.abs(e)<0.3?'var(--ok)':Math.abs(e)<1.5?'var(--warn)':'var(--bad)';
+        return `<span style="color:${act.length>1?'':c}">${e>=0?'+':''}${fmt(e)}<small>°C</small></span>`;}},
+    {lbl:'Overshoot', fn:s=>`${fmt(s.overshoot)}<small>°C</small>`},
+    {lbl:'Output', fn:s=> s.kind==='onoff'
+        ? `${s.switches}<small>switch.</small>`
+        : `${fmt(100*(s.dutyN?s.duty/s.dutyN:0),0)}<small>% duty</small>`},
+    {lbl:'Energy', fn:s=>`${fmt(s.energy,2)}<small>kWh</small>`},
+  ];
+  $('#readout').innerHTML = tiles.map(t=>
+    `<div class="tile ${t.single&&act.length===1?'single':''}">
+       <span class="lbl">${t.lbl}</span><div class="rows">${rows(t.fn)}</div></div>`).join('');
+}
+function buildLegend(){
+  const items=[];
+  if(MODE!=='onoff') items.push(['var(--pid)','PID']);
+  if(MODE!=='pid') items.push(['var(--onoff)','ON/OFF']);
+  items.push(['var(--setpoint)','set-point']);
+  items.push(['var(--ambient)','ambient']);
+  $('#legend').innerHTML=items.map(([c,l])=>
+    `<span class="it"><span class="ln" style="border-top-color:${c}"></span>${l}</span>`).join('');
+}
+
+/* ---------- loop ---------- */
+let acc=0, last=performance.now();
+function frame(now){
+  const real=Math.min(now-last,100)/1000; last=now;
+  if(running){
+    acc += real*P.spd;
+    let n=0;
+    // step both plants always so the two traces stay time-aligned in Compare mode
+    while(acc>=SIM_DT && n<600){ step(sims.pid); step(sims.onoff); acc-=SIM_DT; n++; }
+  }
+  drawTemp(); drawPow(); buildReadout();
+  const t=Math.max(sims.pid.t,sims.onoff.t);
+  $('#clock').textContent=`t = ${Math.round(t)} s`;
+  requestAnimationFrame(frame);
+}
+
+/* ---------- wiring ---------- */
+function bindRange(id,key,fmtFn,accFor){
+  const el=$('#'+id), lbl=$('#v-'+id);
+  if(accFor) el.style.setProperty('--accent',accFor);
+  const upd=()=>{
+    const v=parseFloat(el.value); P[key]=v;
+    lbl.textContent=fmtFn(v);
+    el.style.setProperty('--fill',(v-el.min)/(el.max-el.min)*100+'%');
+  };
+  el.addEventListener('input',upd); upd();
+}
+bindRange('sp','sp',v=>v.toFixed(1),'var(--setpoint)');
+bindRange('amb','amb',v=>v.toFixed(1),'var(--ambient)');
+bindRange('kp','kp',v=>v.toFixed(3),'var(--pid)');
+bindRange('ki','ki',v=>v.toFixed(4),'var(--pid)');
+bindRange('kd','kd',v=>v.toFixed(1),'var(--pid)');
+bindRange('hys','hys',v=>v.toFixed(1),'var(--onoff)');
+bindRange('K','K',v=>v.toFixed(0),'var(--text)');
+bindRange('tau','tau',v=>v.toFixed(0),'var(--text)');
+bindRange('L','L',v=>v.toFixed(0),'var(--text)');
+bindRange('noise','noise',v=>v.toFixed(2),'var(--text)');
+bindRange('spd','spd',v=>v.toFixed(0)+'×','var(--text)');
+
+// mode
+document.querySelectorAll('.seg button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    MODE=b.dataset.mode;
+    document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+    $('#g-pid').classList.toggle('muted',MODE==='onoff');
+    $('#g-onoff').classList.toggle('muted',MODE==='pid');
+    buildLegend(); buildReadout();
+  });
+});
+// window switch
+const win=$('#win');
+function toggleWin(){const on=win.getAttribute('aria-checked')!=='true';
+  win.setAttribute('aria-checked',on); P.window=on;
+  $('#stWinState').textContent='Window: '+(on?'OPEN':'closed');}
+win.addEventListener('click',toggleWin);
+win.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();toggleWin();}});
+// transport
+$('#play').addEventListener('click',()=>{running=!running;
+  $('#playLbl').textContent=running?'Pause':'Start';
+  $('#stPill').textContent=running?'Running':'Paused';
+  $('#stPill').className='pill '+(running?'run':'pause');});
+$('#reset').addEventListener('click',resetAll);
+// theme
+$('#theme').addEventListener('click',()=>{
+  const cur=document.documentElement.getAttribute('data-theme');
+  const next = cur==='light'?'dark':cur==='dark'?'light':(matchMedia('(prefers-color-scheme:light)').matches?'dark':'light');
+  document.documentElement.setAttribute('data-theme',next); readColors();
+});
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',readColors);
+
+// go
+readColors(); buildLegend(); buildReadout();
+$('#stWin').textContent=VIEW+' s';
+requestAnimationFrame(frame);
+</script>
